@@ -25,12 +25,6 @@ impl<K, V> From<HashMap<K, V>> for ChainMap<K, V> {
 }
 
 impl<K: Eq + Hash, V: Clone> ChainMap<K, V> {
-    pub fn new() -> Self {
-        Self {
-            c: None,
-            obj: HashMap::new(),
-        }
-    }
     /// The value of `key` in the nearest layer that has it: this layer first, then its parent,
     /// and so on up to the root.
     pub fn get(&self, key: &K) -> Option<V> {

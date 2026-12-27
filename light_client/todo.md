@@ -166,10 +166,10 @@ The refund counter does not add to `gas_available`. It is paid only at the end o
 
 ## 4. Block processing
 
-- [ ] **4.1** Block reward: 5 ETH to the coinbase after the transactions, plus the uncle rewards.
-- [ ] **4.2** Call `BlockHeader::push_block_hash` after each block.
-- [ ] **4.3** Empty accounts (Frontier, before EIP-161). An account that does not exist must be created with balance 0 in these cases:
-  - A CALL target, also when `value` is 0. (Not CALLCODE: it runs in the account of the caller, so it creates no account. See 3.8.) Today `get_message_result` writes the accounts only when `value > 0`.
+- [x] **4.1** Block reward: 5 ETH to the coinbase after the transactions, plus the uncle rewards.
+- [x] **4.2** Call `BlockHeader::push_block_hash` after each block.
+- [x] **4.3** Empty accounts (Frontier, before EIP-161). An account that does not exist must be created with balance 0 in these cases:
+  - A CALL target, also when `value` is 0. (Not CALLCODE: it runs in the account of the caller, so it creates no account. See 3.8.)
   - The `to` of a transaction, also when `value` is 0.
   - The coinbase, also when its fee is 0.
 
@@ -177,16 +177,23 @@ The refund counter does not add to `gas_available`. It is paid only at the end o
 
 ## 5. Main
 
-- [ ] **5.1** Connect `main()`. Today it only loads genesis and prints the number of accounts.
+- [x] **5.1** Connect `main()`. It runs the blocks from the era1 files, checks the state root and the
+  block hash every 10 s, and saves the state. Result (2026-12-19): correct up to block 1,149,999,
+  the last Frontier block.
 
 ## 6. Performance
 
-- [ ] **6.1** CREATE, CALL and CALLCODE copy the full state with `global_state.clone()` for each child frame. This is slow with the mainnet state. Option: pass `&GlobalState` and the pending `new_accs` to the child.
+- [x] **6.1** CREATE, CALL and CALLCODE copied the full state for each child frame. Done on
+  2026-12-19: the state is in layers (`ChainMap` in `src/chainmap.rs`). Each frame gets its own layer,
+  which is committed if the frame succeeds and dropped if it fails.
+- [ ] **6.2** Run a profiler (`perf record -g` or `cargo flamegraph`). Most of the `apply_block` time
+  has no timer (on 2026-12-19, about 9.3 s of 9.62 s near block 720,000).
 
 ## 7. Clean up
 
-- [ ] **7.1** Fix the compiler warnings (43 on 2026-12-12). Most of them are "never used",
-  because `main()` does not use the EVM yet (5.1).
+- [ ] **7.1** Fix the compiler warnings (5 on 2026-12-27). All are fields that no code reads:
+  `MessageFrame::gas_limit`, `Block::number`, `TxSuccess::logs`, `TxOutcome::Failed::error` and the
+  byte in `EvmError::InvalidOpcode`.
 - [ ] **7.2** Move the common parts of `Opcode::Call` and `Opcode::CallCode` in `src/main.rs` into
   shared code. Today the two arms are almost the same, so a fix in one arm can be missing in the other
   (example: on 2026-11-29 the output-range memory charge was correct in CALL but wrong in CALLCODE).
@@ -224,8 +231,8 @@ The refund counter does not add to `gas_available`. It is paid only at the end o
 - [x] **8.3** Precompile accounts 0x1 to 0x4: check if they are in the mainnet genesis. If not, the
   first CALL to them pays the 25000 new-account cost (3.7).
   - Result (2026-11-29, checked again 2026-12-12): they are not in `mainnet_genesis.json`. CALL
-    already pays 25000 when the target account does not exist. Until 4.3 is done, a CALL with
-    value 0 does not create the account, so each later CALL to it also pays 25000.
+    already pays 25000 when the target account does not exist. Since 4.3, the
+    first CALL creates the account, so later calls do not pay the 25000.
 - [ ] **8.4** Code deposit in one place: `fn deposit_code(gas_left: &mut u64, code: Bytes) -> Option<Bytes>`.
   Today the same rule is in the creation transaction (`get_tx_result`) and in `Opcode::Create`.
   For Homestead, change the return type to `Result<Option<Bytes>, EvmError>`, and the compiler
@@ -233,10 +240,21 @@ The refund counter does not add to `gas_available`. It is paid only at the end o
 
 ## 9. Missing for a full Frontier client (not in the steps above)
 
-- [ ] **9.1** `Txn` has no signature. Add `v`, `r`, `s` and recover the sender address from them.
-- [ ] **9.2** RLP decoding of blocks and transactions.
-- [ ] **9.3** Merkle Patricia trie: the state root, the storage roots and the transactions root.
+- [x] **9.1** Recover the sender from `v`, `r`, `s` (`set_senders` in `src/era.rs`, with a `.senders` cache file).
+- [x] **9.2** RLP decoding of blocks and transactions (`src/era.rs`).
+- [ ] **9.3** Merkle Patricia trie. Done: the state root and the storage roots (`src/trie.rs`). Left: the transactions root.
 - [ ] **9.4** Receipts, the log bloom and the receipts root.
-- [ ] **9.5** The header hash.
-- [ ] **9.6** Header checks: PoW (Ethash), difficulty, gas limit change, timestamp, and uncle checks.
-- [ ] **9.7** A source of blocks (network or files) and storage for blocks and state.
+- [x] **9.5** The header hash (`EraBlock::header_hash`).
+- [ ] **9.6** Header checks: PoW (Ethash), difficulty, gas limit change, timestamp, and uncle checks
+  (done: only the uncle age, in `apply_block`).
+- [x] **9.7** A source of blocks (era1 files in `era_blocks/`, downloaded if missing) and storage for the
+  state (`state.json`).
+
+## 10. After Frontier (later)
+
+- [ ] **10.1** Homestead rules from block 1,150,000. The state root is wrong from this block.
+  - EIP-2: a creation transaction costs 53000 gas, a code deposit that cannot be paid is a failure,
+    and a transaction signature with a high `s` is not valid.
+  - EIP-7: the DELEGATECALL opcode.
+- [ ] **10.2** EIP-155 signatures from block 2,675,000. `signing_hash` in `src/era.rs` refuses them, so
+  era1 file 326 and later files cannot be read.

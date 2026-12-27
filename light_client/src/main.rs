@@ -7,7 +7,6 @@ mod precompile;
 mod snapshot;
 mod stack;
 mod timing;
-mod tmp;
 mod trie;
 
 use std::{
@@ -421,20 +420,6 @@ fn deduct_gas(gas_available: &mut u64, gas_to_deduct: u64) -> Result<(), EvmErro
         .ok_or(EvmError::OutOfGas)?;
     Ok(())
 }
-macro_rules! message_deduct_gas {
-    ($gas_available:expr, $gas_to_deduct:expr, $chained_state:expr) => {
-        match deduct_gas($gas_available, $gas_to_deduct) {
-            Result::Ok(a) => Result::Ok(()),
-
-            Err(err) => {
-                return Err(MessageError {
-                    chained_state: $chained_state,
-                    error: err,
-                })
-            }
-        }
-    };
-}
 
 /// Like `?` in `get_message_result`, but an `Err` also gives back the state of the frame:
 /// `try_frame!(chained_state, expr)` is the value of `expr` if it is `Ok`. If it is `Err(error)`,
@@ -798,7 +783,10 @@ impl Evm {
         if let Some((data, gas_used)) = precompile::run(message.code_address, &message.data) {
             // If the frame cannot pay, it halts with `OutOfGas`: the output and the value
             // transfer are dropped, and all the gas of the frame is lost.
-            message_deduct_gas!(&mut message.gas_available, gas_used, chained_state)?;
+            try_frame!(
+                chained_state,
+                deduct_gas(&mut message.gas_available, gas_used)
+            );
             return Ok(MessageSuccess {
                 chained_state,
                 logs: Vec::new(),
@@ -2105,7 +2093,7 @@ impl ChainedGlobalState {
                 // A failed transaction stays in the block, and the loop continues. It keeps only
                 // the changes in its layer (the sender and the coinbase) and deletes no account.
                 TxOutcome::Failed {
-                    error,
+                    error: _,
                     chained_state,
                     gas_used,
                 } => {
